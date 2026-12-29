@@ -29,3 +29,8 @@ licensed; keep the AI notice at the top of every script.
 ## Before committing
 
 Run `tools/check.sh`. Update README.md when behaviour or settings change.
+
+## Versions
+
+Numbered MAJOR.MINOR.PATCH. Describe the version in CHANGELOG.md, commit, then `tools/release.sh X.Y.Z` (tag, push, GitHub
+release with a download).

@@ -366,6 +366,12 @@ cache at every start; a package missing from the cache silently doesn't come bac
 | `/data/logs` | Logs (kept across reboots). |
 | `/data/tailscale` | Tailscale login state. |
 
+## Versions
+
+[CHANGELOG.md](CHANGELOG.md) lists what changed. Download a numbered version from
+[Releases](https://github.com/teemusaila/Tikka/releases); the `main` branch has the latest changes. To update, run
+`deploy.sh` again with the new files and your own `config.env`: players, users and settings are kept.
+
 ## About this code
 
 All code, scripts and documentation in this repository were generated with AI (Claude by
