@@ -32,8 +32,8 @@ automatically from the board service; the page runs the games itself.
 - **Settings page:** users, lights and the game lock are changed from the scoreboard itself.
 - **Optional:** dartboard lights on a Wi-Fi plug, automatic backups and a watchdog, and access
   from the internet through Tailscale Funnel.
-- **Coming later:** Tikka Vision, Tikka's own camera scorer that can stand in for the Autodarts
-  board service. It is in development and not public yet; the scoreboard already works with it.
+- **Optional: [Tikka Vision](https://github.com/teemusaila/Tikka-Vision)**, Tikka's own camera scorer, which can stand
+  in for the Autodarts board service (see [Tikka Vision](#tikka-vision-install_tikka_vision)).
 
 ## Requirements
 
@@ -134,6 +134,7 @@ Everything starts at boot and is saved with `lbu`. To update, download the new v
 | `AD_*`, `OPT_*` | | Autodarts version and optimizations, see the same section. |
 | `INSTALL_PUBLIC_VIEW` | `yes` | Read-only copy for sharing (see below). |
 | `INSTALL_MAINTENANCE` | `yes` | Weekly backup, daily log trim and a hardware watchdog. |
+| `INSTALL_TIKKA_VISION` | `no` | Tikka's own camera scorer and the boot calibration, see [Tikka Vision](#tikka-vision-install_tikka_vision). |
 | `INSTALL_LIGHTS` | `no` | Lights on a Wi-Fi plug. |
 | `INSTALL_TAILSCALE` | `no` | Internet access through Tailscale Funnel. |
 | `LIGHTS_*` | | Plug settings, see [Lights](#lights). |
@@ -205,6 +206,27 @@ The original `config.txt` is kept as `config.txt.bak-autodarts` on the boot part
 
 ## Optional parts
 
+### Tikka Vision (`INSTALL_TIKKA_VISION`)
+
+[Tikka Vision](https://github.com/teemusaila/Tikka-Vision) reads the same cameras and scores the darts on the Pi itself,
+without an account or the internet. It has been tested on one board only: a Pi 5 with three cameras in a ring. It needs
+at least two cameras. Autodarts can stay installed next to it, but only one of them can use the cameras at a time.
+
+Installing it does not switch it on. On the Pi, with no game on and no darts in the board:
+
+1. `board-engine tikka-vision` stops Autodarts, starts Tikka Vision and points the scoreboard and the lights at it.
+2. `darts-calibrate` calibrates the cameras. The board must be lit; with the lights service it switches them on.
+3. With three cameras in a ring, throw one dart at the 20 and press *Set orientation* in the scoreboard's Settings, so
+   it knows which way up the board is.
+
+`board-engine autodarts` goes back, and `board-engine` shows which one is active. `tk` opens Tikka Vision's console.
+
+- It brings OpenCV: about 180 more packages, which take about 460 MB of memory on a diskless Pi and make it start slower.
+- With other than three cameras, check `/data/tikka-vision/config.toml`; its options are in the Tikka Vision repository.
+- Running `deploy.sh` again fetches the latest Tikka Vision and keeps its settings, its calibration and your choice of
+  board program.
+- To run without Autodarts, set `INSTALL_AUTODARTS=no`.
+
 ### Public read-only view
 
 A copy of the passive display that shows the running game but has no controls, no sign-in and
@@ -243,13 +265,14 @@ answers; otherwise the scoreboard opens on the home address.
 waits 5 seconds, runs Autodarts' auto-calibration (`POST /api/config/calibration/auto`; Autodarts
 saves it in `calibration.json`), then stops the board and switches the lights off again. The
 previous calibration is kept as `calibration.json.before` and put back if the new one fails.
-Auto-calibration needs the internet. Log: `/data/logs/calibrate.log`. Run it by hand with
+Autodarts' auto-calibration needs the internet. With Tikka Vision as the board program it runs Tikka Vision's own
+calibration instead, which doesn't. Log: `/data/logs/calibrate.log`. Run it by hand with
 `darts-calibrate`; turn it off at boot with `echo off > /data/autodarts/boot-calibration`.
 Until it has finished, the scoreboard starts no game: it says so and starts yours by itself afterwards. After 7 minutes
 games are allowed in any case.
 Needs the lights service (`lights-install.sh`) for the light steps; without it the lights steps
-are skipped. While somebody is playing it leaves the board running and the lights on, and at boot it
-then does nothing.
+are skipped. While somebody is playing it leaves the board running and the lights on.
+`install.sh` installs it together with Tikka Vision; with Autodarts alone, run the script on the Pi yourself.
 
 ### Login banner (`scripts/login-banner-install.sh`)
 
@@ -360,6 +383,8 @@ cache at every start; a package missing from the cache silently doesn't come bac
 | `:8080` | Scoreboard (all interfaces). |
 | `127.0.0.1:8081` | Public read-only view (local only). |
 | `:3180` | Autodarts board service (no sign-in; keep it off the internet). |
+| `127.0.0.1:3181` | Tikka Vision (local only). |
+| `/data/tikka-vision` | Tikka Vision, its `config.toml` and calibration. |
 | `/data/autodarts` | Autodarts and the glibc shim. |
 | `/data/scoreboard` | Web page (`app.html`, served uncached by `cgi-bin/index.cgi`), CGI scripts, player list, game lock. |
 | `/data/scoreboard-auth` | Users, admins. |
@@ -401,6 +426,8 @@ Installed on the Pi by the scripts, not included in this repository:
 | [gcompat](https://git.adelielinux.org/adelie/gcompat) | NCSA | Running the glibc build of Autodarts on Alpine |
 | [BusyBox](https://busybox.net) (httpd and tools) | GPL-2.0 | Web server, scripts |
 | [Python](https://www.python.org) | PSF License | Lights service |
+| [OpenCV](https://opencv.org) | Apache-2.0 | Tikka Vision's picture processing |
+| [NumPy](https://numpy.org) | BSD-3-Clause | Tikka Vision's calculations |
 | [tinytuya](https://github.com/jasonacox/tinytuya) | MIT | Talking to the Wi-Fi plug |
 | [Tailscale](https://tailscale.com) | BSD-3-Clause | Optional internet access |
 

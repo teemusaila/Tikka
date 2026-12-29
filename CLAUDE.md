@@ -14,6 +14,9 @@ licensed; keep the AI notice at the top of every script.
 - `scripts/autodarts-install.sh` + `scripts/adshim.c`: Autodarts via its official installer, gcompat
   and a glibc shim; optimizations.
 - `scripts/keepalive-install.sh`: health check (services, cameras, Funnel routes, package cache).
+- `scripts/tikka-vision-install.sh`: Tikka Vision (camera scorer, its own repository) next to Autodarts, and `board-engine`,
+  which switches between them (`BOARD_ENGINE`/`BOARD_PORT` in the scoreboard settings). Installers must respect that choice.
+- `scripts/calibrate-install.sh`: `darts-calibrate`, also at every boot.
 - Others: public read-only view, lights (Tuya plug, Python), maintenance (backups, logs, watchdog),
   Tailscale Funnel.
 

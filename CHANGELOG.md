@@ -4,6 +4,15 @@ Versions are numbered [MAJOR.MINOR.PATCH](https://semver.org): PATCH fixes thing
 something you have to act on when updating. Each version is a tag and a
 [release](https://github.com/teemusaila/Tikka/releases) with a download.
 
+## 1.2.0 (2026-12-29)
+
+- Tikka Vision, Tikka's own camera scorer, can be installed next to Autodarts: `INSTALL_TIKKA_VISION=yes`. You switch
+  between them with `board-engine`; see the README. It has been tested on one board with three cameras.
+- Running `deploy.sh` again keeps your choice of board program: it no longer starts Autodarts or points the lights back at
+  it while Tikka Vision is in use.
+
+To update, run `deploy.sh` again. To get Tikka Vision, first add `INSTALL_TIKKA_VISION=yes` to your `config.env`.
+
 ## 1.1.0 (2026-12-29)
 
 - After a restart no game starts until the cameras have been calibrated. The scoreboard says so and starts your game by

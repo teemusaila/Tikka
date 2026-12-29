@@ -45,6 +45,7 @@ if on "$INSTALL_LIGHTS"; then
     echo "INSTALL_LIGHTS=yes needs LIGHTS_DEVICE_ID, LIGHTS_IP and LIGHTS_LOCAL_KEY in config.env."; exit 1
   fi
   mkdir -p /data/lights
+  BOARD_PORT=$(sed -n 's/^BOARD_PORT=\([0-9]*\)$/\1/p' /data/scoreboard/data/settings 2>/dev/null | head -1)   # 3181 with Tikka Vision
   j() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }   # escape for JSON
   ( umask 077; cat > /data/lights/config.json <<EOF_JSON
 {
@@ -54,11 +55,17 @@ if on "$INSTALL_LIGHTS"; then
   "version": ${LIGHTS_VERSION:-3.3},
   "idle_minutes": ${LIGHTS_IDLE_MINUTES:-10},
   "no_score_minutes": ${LIGHTS_NO_SCORE_MINUTES:-15},
-  "api": "http://127.0.0.1:3180/api/state"
+  "api": "http://127.0.0.1:${BOARD_PORT:-3180}/api/state"
 }
 EOF_JSON
   )
   sh scripts/lights-install.sh
+fi
+
+if on "$INSTALL_TIKKA_VISION"; then
+  echo "##### Tikka Vision and the boot calibration"
+  sh scripts/tikka-vision-install.sh
+  sh scripts/calibrate-install.sh
 fi
 
 if on "$INSTALL_MAINTENANCE"; then

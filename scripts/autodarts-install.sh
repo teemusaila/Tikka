@@ -106,7 +106,9 @@ depend() {
 }
 EOF
 chmod 755 /etc/init.d/autodarts
-rc-update add autodarts default >/dev/null
+# Tikka Vision may be the board program (board-engine tikka-vision): then Autodarts stays off, only one can use the cameras.
+ENGINE=$(sed -n 's/^BOARD_ENGINE=//p' /data/scoreboard/data/settings 2>/dev/null | head -1)
+[ "$ENGINE" = tikka-vision ] || rc-update add autodarts default >/dev/null
 lbu include /etc/init.d/autodarts
 
 if on "$OPT_CLOCK_SYNC"; then
@@ -221,7 +223,8 @@ fi
 
 echo "== Saving and starting"
 lbu commit -d
-rc-service autodarts restart >/dev/null 2>&1 || rc-service autodarts start
+if [ "$ENGINE" = tikka-vision ]; then rc-service autodarts stop >/dev/null 2>&1 || true
+else rc-service autodarts restart >/dev/null 2>&1 || rc-service autodarts start; fi
 sleep 5
 if wget -qO /dev/null http://127.0.0.1:3180/api/state 2>/dev/null; then
   echo "Autodarts is running. Log in to the Pi and run  ad  to pair the board with your account and set up the cameras."
