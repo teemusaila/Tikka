@@ -245,6 +245,8 @@ saves it in `calibration.json`), then stops the board and switches the lights of
 previous calibration is kept as `calibration.json.before` and put back if the new one fails.
 Auto-calibration needs the internet. Log: `/data/logs/calibrate.log`. Run it by hand with
 `darts-calibrate`; turn it off at boot with `echo off > /data/autodarts/boot-calibration`.
+Until it has finished, the scoreboard starts no game: it says so and starts yours by itself afterwards. After 7 minutes
+games are allowed in any case.
 Needs the lights service (`lights-install.sh`) for the light steps; without it the lights steps
 are skipped. While somebody is playing it leaves the board running and the lights on, and at boot it
 then does nothing.
@@ -256,8 +258,9 @@ letters over the pixel woodpecker-dart, then the board, network, CPU and which b
 
 ### Maintenance
 
-- **Backup:** `pi-backup` runs weekly and keeps five archives in `/data/backups`. They contain
-  passwords and keys, so copy them somewhere safe and private:
+- **Backup:** `pi-backup` runs weekly and keeps five archives in `/data/backups`: the scoreboard with its players,
+  sign-ins, the light plug's settings, the Tailscale identity, the board's calibration and the boot settings. They
+  contain passwords and keys, so keep them private, and copy them off the SD card:
   `scp "root@<pi-address>:/data/backups/pi-backup-*.tar.gz" .`
 - **Logs on the SD card:** `/data/logs` holds the system and kernel log (`messages`), `autodarts.log`,
   `lights.log`, `darts-keepalive.log` and `cameras.log`, so they survive a reboot. They are trimmed

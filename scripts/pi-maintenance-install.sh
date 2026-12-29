@@ -11,15 +11,28 @@ set -e
 
 cat > /usr/local/sbin/pi-backup <<'EOF'
 #!/bin/sh
-# pi-backup: archive the Autodarts install, the scoreboard (incl. player list) and the boot
-# settings to /data/backups. Keeps the newest 5. Copy the files off the card for real safety:
+# pi-backup: archive everything that cannot be downloaded again to /data/backups: the scoreboard (players, history),
+# sign-ins, the light plug's settings, the Tailscale identity, Autodarts, Tikka Vision's settings and the boot settings
+# (all of /etc with them). It holds passwords and keys: keep copies private. Keeps the newest 5. They are on the same
+# card as the originals, so copy them off it now and then:
 #   scp root@<pi-address>:/data/backups/pi-backup-*.tar.gz .
+umask 077
 D=/data/backups
 mkdir -p "$D"; chmod 700 "$D"
 F="$D/pi-backup-$(date +%Y%m%d-%H%M).tar.gz"
-PD=; [ -f /data/tikka-vision/config.toml ] && PD="data/tikka-vision/config.toml $(cd / && ls data/tikka-vision/calibration.json 2>/dev/null) $(cd / && ls -d data/tikka-vision/captures/refs 2>/dev/null)"
-tar czf "$F" -C / data/autodarts data/scoreboard $PD \
-  media/mmcblk0p1/config.txt media/mmcblk0p1/cmdline.txt $(cd / && ls media/mmcblk0p1/*.apkovl.tar.gz) 2>/dev/null || [ $? -eq 1 ]
+cd / || exit 1
+set --
+for p in data/autodarts data/scoreboard data/scoreboard-auth data/lights data/tailscale \
+         data/tikka-vision/config.toml data/tikka-vision/calibration.json data/tikka-vision/captures/refs \
+         media/mmcblk0p1/config.txt media/mmcblk0p1/cmdline.txt media/mmcblk0p1/*.apkovl.tar.gz; do
+  [ -e "$p" ] && set -- "$@" "$p"
+done
+# left out: what the lights installer builds again, and Tailscale's caches
+tar czf "$F.part" --exclude data/lights/venv --exclude data/tailscale/files --exclude data/tailscale/derpmap.cached.json "$@" 2>/dev/null || [ $? -eq 1 ]
+if ! tar tzf "$F.part" >/dev/null 2>&1; then
+  rm -f "$F.part"; logger -t pi-backup "backup failed"; echo "Backup failed." >&2; exit 1
+fi
+mv "$F.part" "$F"
 (cd "$D" && sha256sum "$(basename "$F")" > "$F.sha256")
 ls -1t "$D"/pi-backup-*.tar.gz 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old" "$old.sha256"; done
 echo "$F"

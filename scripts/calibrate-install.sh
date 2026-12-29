@@ -16,8 +16,8 @@
 # With Tikka Vision as the board program (board-engine tikka-vision) the same routine runs Tikka Vision' own
 # auto-calibration instead (from the board's rings, no internet needed); the cameras are read
 # by the service all the time, so nothing needs starting first, and a failed run keeps the old calibration.
-# While somebody is playing (the scoreboard's game lock) the board is not stopped and the lights stay on; at boot
-# it then does nothing. darts-keepalive makes up for a calibration missed at boot.
+# While somebody is playing (the scoreboard's game lock) the board is not stopped and the lights stay on. After a
+# restart the scoreboard starts no game until the boot calibration has finished (7 minutes at most). darts-keepalive makes up for a calibration missed at boot.
 # Log: /data/logs/calibrate.log.  Run by hand: darts-calibrate.  Turn off at boot:
 #   echo off > /data/autodarts/boot-calibration      (echo on > ... turns it back on)
 # Re-running this installer is safe.
@@ -41,12 +41,15 @@ LOCKDIR=/tmp/darts-calibrate.lock
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 [ "$1" = --boot ] && [ "$(cat "$SWITCH" 2>/dev/null)" = off ] && exit 0
 playing() { [ -s /data/scoreboard/data/lock ]; }
-[ "$1" = --boot ] && playing && exit 0
+# Right after boot no game can start before this is done (the scoreboard asks for /tmp/darts-boot-done), so a game lock
+# is left from before the restart; later (darts-keepalive making up for a missed run) it is somebody playing.
+[ "$1" = --boot ] && [ "$(cut -d. -f1 /proc/uptime)" -gt 420 ] && playing && exit 0
 mkdir "$LOCKDIR" 2>/dev/null || { echo "Already running."; exit 0; }
 
 prev=
 lights() { [ -w "$MODE" ] && echo "$1" > "$MODE"; }
 cleanup() {
+  : > /tmp/darts-boot-done      # calibrated or not: games may start
   # Back to the mode they had, but never leave the lights forced on after a calibration: "on" becomes "auto",
   # which switches them off once nothing is going on.
   [ "$prev" = on ] && prev=auto

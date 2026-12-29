@@ -4,6 +4,15 @@ Versions are numbered [MAJOR.MINOR.PATCH](https://semver.org): PATCH fixes thing
 something you have to act on when updating. Each version is a tag and a
 [release](https://github.com/teemusaila/Tikka/releases) with a download.
 
+## 1.1.0 (2026-12-29)
+
+- After a restart no game starts until the cameras have been calibrated. The scoreboard says so and starts your game by
+  itself afterwards; after 7 minutes games are allowed in any case.
+- The weekly backup also holds the sign-ins, the light plug's settings and the Tailscale identity, and is checked before
+  it replaces an older one. Backups contain passwords and keys: keep copies private.
+
+To update, run `deploy.sh` again.
+
 ## 1.0.0 (2026-12-29)
 
 The first numbered version. In it:

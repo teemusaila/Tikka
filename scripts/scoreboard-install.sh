@@ -2537,7 +2537,7 @@ async function lockCall(action) {
     if (res.status === 401) { goSignIn(); return false; }
     if (!res.ok) return true;              // older Pi without the lock: behave as before
     const d = await res.json();
-    me = { user: d.me || '', owner: d.owner || '', admin: !!d.admin };
+    me = { user: d.me || '', owner: d.owner || '', admin: !!d.admin, booting: !!d.booting };
     if (d.engine) engine = { name: d.engine, port: d.port || (d.engine === 'tikka-vision' ? 3181 : 3180) };
     return d.ok !== false;
   } catch { return true; }
@@ -2597,9 +2597,29 @@ async function signOut() {
   });
   goSignIn();
 }
+// The Pi has just started and is calibrating the cameras: no game until that is done (the Pi refuses it, for a few
+// minutes at most). Resolves to true when the board is free to use, false when the player presses Cancel.
+async function waitForCalibration() {
+  const cover = document.createElement('div');
+  cover.className = 'banner on'; cover.style.zIndex = '20';
+  cover.innerHTML = '<div><h2>Calibrating the cameras…</h2><p>The board has just started. Keep it empty: the game starts by itself in a moment.</p><div class="row"><button class="chip">Cancel</button></div></div>';
+  document.body.appendChild(cover);
+  let cancelled = false;
+  cover.querySelector('button').onclick = () => { cancelled = true; cover.remove(); };
+  while (!cancelled && me.booting) {
+    await new Promise((r) => setTimeout(r, 1500));
+    if (!cancelled) await lockCall();
+  }
+  cover.remove();
+  return !cancelled;
+}
 // Takes the board for this user; false (and the view-only screen) if someone else has it.
 async function takeBoard() {
-  const ok = await lockCall('acquire');
+  let ok = await lockCall('acquire');
+  if (!ok && me.booting) {
+    if (!(await waitForCalibration())) return false;
+    ok = await lockCall('acquire');
+  }
   if (ok) ended = false;
   applyLock();
   if (!ok && !lockedByOther()) alert('The board is in use by someone else.');
@@ -3216,6 +3236,8 @@ if [ "$REQUEST_METHOD" = POST ]; then
   flock -u 9      # a calibration takes seconds: do not hold up the other pages' lock checks meanwhile
   case "$act" in
     start|stop)
+      # A page left open with a game from before a restart keeps asking for the board: not during the boot calibration.
+      if [ "$act" = start ] && booting; then echo '{"ok":false,"booting":true}'; exit 0; fi
       # A game took the board: count it as activity for the lights here on the Pi, so the LEDs come on
       # whatever the browser does with its own lights ping (Safari on iPhone may not deliver it).
       [ "$act" = start ] && touch /data/lights/ping 2>/dev/null
@@ -3430,7 +3452,8 @@ if [ "$REQUEST_METHOD" = POST ]; then
   o=$(lock_owner)
   case "$act" in
     acquire)
-      if [ -z "$o" ] || [ "$o" = "$ME" ]; then
+      if booting; then ok=false
+      elif [ -z "$o" ] || [ "$o" = "$ME" ]; then
         [ -n "$ME" ] && echo "$(date +%s) $ME" > "$LOCK"
         touch "$SEEN"
       else ok=false; fi ;;
@@ -3441,7 +3464,8 @@ if [ "$REQUEST_METHOD" = POST ]; then
 fi
 o=$(lock_owner)
 admin=false; is_admin && admin=true
-printf '{"ok":%s,"me":"%s","owner":"%s","admin":%s,"engine":"%s","port":%s}\n' "$ok" "$ME" "$o" "$admin" "$BOARD_ENGINE" "$BOARD_PORT"
+boot=false; booting && boot=true
+printf '{"ok":%s,"me":"%s","owner":"%s","admin":%s,"engine":"%s","port":%s,"booting":%s}\n' "$ok" "$ME" "$o" "$admin" "$BOARD_ENGINE" "$BOARD_PORT" "$boot"
 EOF_LOCK
 chmod 755 "$DIR/cgi-bin" "$DIR/cgi-bin/players" "$DIR/cgi-bin/lights" "$DIR/cgi-bin/game" "$DIR/cgi-bin/board" "$DIR/cgi-bin/lock" "$DIR/cgi-bin/settings" "$DIR/cgi-bin/boardimg"
 [ -f "$DIR/data/players.json" ] || echo '{"players":[],"last":[]}' > "$DIR/data/players.json"
@@ -3466,6 +3490,13 @@ BOARD_PORT=$(sed -n 's/^BOARD_PORT=\([0-9]\{3,5\}\)$/\1/p' /data/scoreboard/data
 [ -n "$BOARD_ENGINE" ] || BOARD_ENGINE=autodarts
 [ -n "$BOARD_PORT" ] || BOARD_PORT=3180
 ME=${REMOTE_USER:-}
+# The Pi has just started and darts-calibrate has not finished its boot calibration yet: no game may start. It says so
+# itself when it is done, also when it failed; after 7 minutes games are allowed whatever happened to it.
+booting() {
+  [ -x /usr/local/sbin/darts-calibrate ] && [ ! -e /tmp/darts-boot-done ] || return 1
+  [ "$(cat /data/autodarts/boot-calibration 2>/dev/null)" != off ] || return 1
+  up=$(cut -d. -f1 /proc/uptime 2>/dev/null); [ "${up:-9999}" -lt 420 ]
+}
 lock_mutex() { exec 9>/tmp/scoreboard-lock.mutex; flock 9; }
 lock_owner() {   # prints the user holding a live lock, or nothing
   [ -s "$LOCK" ] || return 0
