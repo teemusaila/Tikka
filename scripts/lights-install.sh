@@ -166,6 +166,14 @@ def main():
                 last_nt = last_state[3] if last_state else None
                 if on: last_activity = last_throw = now
         if m != "auto":
+            # Mode "on", but the plug may be off (a session that ended switches it off in any mode). A ping
+            # (a game starts, a calibration needs light) makes sure it is really on.
+            pt = ping_time()
+            if m == "on" and pt != last_ping:
+                last_ping = pt
+                on, checked = is_on(), now
+                if on is not True and switch(True):
+                    on, last_throw = True, now
             continue
         act = False
         if now < hold_until:

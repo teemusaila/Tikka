@@ -2993,7 +2993,24 @@ async function startBoard() {
 async function resetBoard() {
   try { await fetch(viaPi() ? 'cgi-bin/board' : apiBase() + '/api/reset', { method: 'POST' }); } catch {}
 }
-$('btn-reset').onclick = resetBoard;
+// The Reset board button: reset, and with Tikka Vision calibrate the cameras too (a camera may have been knocked).
+// Always through the Pi, which knows the board program and keeps the lights on. A refused calibration (darts still
+// in the board) keeps the old one; the reset itself is done either way.
+async function resetAndCalibrate() {
+  const b = $('btn-reset');
+  if (b.disabled) return;
+  if (store.get('api', '')) return resetBoard();      // a board somewhere else: only its plain reset is known
+  b.disabled = true; b.textContent = 'Resetting…';
+  let label = 'Reset board';
+  try {
+    const res = await fetch('cgi-bin/board', { method: 'POST', body: 'resetcal' });
+    const d = await res.json();
+    if (d.calibration) label = d.ok ? 'Calibrated' : /dart|on the board/.test(d.message || '') ? 'Pull darts, retry' : 'Not calibrated';
+  } catch { await resetBoard(); }
+  b.textContent = label; b.disabled = false;
+  if (label !== 'Reset board') setTimeout(() => { if (!b.disabled) b.textContent = 'Reset board'; }, 4000);
+}
+$('btn-reset').onclick = resetAndCalibrate;
 $('btn-next').onclick = () => commitVisit();
 $('btn-menu').onclick = () => { if (G.over || confirm('End this game? You can resume it from the setup screen.')) toSetup(); };
 $('conn-text').ondblclick = () => $('raw').classList.toggle('on');
@@ -3182,7 +3199,8 @@ EOF_GAME
 cat > "$DIR/cgi-bin/board" <<'EOF_BOARD'
 #!/bin/sh
 # Board access for pages opened over HTTPS (the internet link): state (GET); POST "start" starts
-# the board, "stop" stops it, "autocal" and "orient" calibrate the Tikka Vision cameras, any other POST resets it.
+# the board, "stop" stops it, "autocal" and "orient" calibrate the Tikka Vision cameras, "resetcal" (the Reset board button)
+# resets and then calibrates them with the lights left on, any other POST resets it.
 # They are allowed only for the game lock holder. The board program is Autodarts (port 3180) or Tikka Vision
 # (3181), whichever "board-engine" last switched to.
 . /data/scoreboard-auth/lock.sh
@@ -3203,25 +3221,34 @@ if [ "$REQUEST_METHOD" = POST ]; then
       [ "$act" = start ] && touch /data/lights/ping 2>/dev/null
       # The board API starts and stops on PUT, which busybox wget can't send.
       printf 'PUT /api/%s HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n' "$act" | nc -w 5 127.0.0.1 "$BOARD_PORT" >/dev/null 2>&1 ;;
-    autocal|orient)
-      [ "$BOARD_ENGINE" = tikka-vision ] || { echo '{"ok":false,"message":"Only Tikka Vision calibrates itself."}'; exit 0; }
-      [ -z "$ME" ] || is_admin || { echo '{"ok":false,"message":"Only admins can calibrate the cameras."}'; exit 0; }
-      case "$act" in autocal) path=auto ;; *) path="orient?number=20" ;; esac
-      M=/data/lights/mode
-      if [ "$act" = autocal ] && [ -w "$M" ]; then      # calibration needs the board lit: LEDs on, 5 s to settle
-        prev=$(cat "$M" 2>/dev/null)
-        case "$prev" in auto|off) ;; *) prev=auto ;; esac        # a forced "on" is not put back: LEDs off afterwards
-        echo on > "$M"; sleep 5
-      fi
-      if out=$(wget -qO- -T 120 --post-data= "http://127.0.0.1:$BOARD_PORT/api/config/calibration/$path" 2>/dev/null); then
-        :
+    autocal|resetcal|orient)
+      if [ "$act" = resetcal ]; then     # for whoever holds the game, not only admins: a result far from the old one is refused
+        wget -qO /dev/null -T 3 --post-data= "http://127.0.0.1:$BOARD_PORT/api/reset" 2>/dev/null
+        [ "$BOARD_ENGINE" = tikka-vision ] || { echo '{"ok":true}'; exit 0; }
       else
-        out='{"ok":false,"message":"The camera service refused it (is the board empty and lit? was a dart thrown at the 20?)."}'
+        [ "$BOARD_ENGINE" = tikka-vision ] || { echo '{"ok":false,"message":"Only Tikka Vision calibrates itself."}'; exit 0; }
+        [ -z "$ME" ] || is_admin || { echo '{"ok":false,"message":"Only admins can calibrate the cameras."}'; exit 0; }
       fi
-      if [ "$act" = autocal ] && [ -n "$prev" ]; then   # back to the old mode, LEDs off right away
-        echo "$prev" > "$M"; touch /data/lights/end 2>/dev/null
+      # One at a time: a second one would take the first one's forced "on" for the lights' own mode.
+      exec 8>/tmp/scoreboard-calibrate.lock
+      flock -n 8 || { echo '{"calibration":true,"ok":false,"message":"A calibration is already running."}'; exit 0; }
+      case "$act" in orient) path="orient?number=20" ;; *) path=auto ;; esac
+      M=/data/lights/mode; prev=
+      if [ "$act" != orient ] && [ -w "$M" ]; then      # always with the LEDs on, and 5 s for the cameras to adapt to the light
+        prev=$(cat "$M" 2>/dev/null); [ -n "$prev" ] || prev=auto
+        trap 'echo "$prev" > "$M"' EXIT; trap 'exit 1' HUP INT TERM      # whatever happens, the lights do not stay forced on
+        echo on > "$M"; touch /data/lights/ping 2>/dev/null; sleep 5
       fi
-      echo "$out"
+      # nc, not wget: a refusal is HTTP 422 with the reason in the body, which wget throws away
+      out=$(printf 'POST /api/config/calibration/%s HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n' "$path" | nc -w 120 127.0.0.1 "$BOARD_PORT" 2>/dev/null | tail -1)
+      if [ "$act" = autocal ] && [ -z "$(lock_owner)" ]; then      # nobody is playing: LEDs off right away
+        [ "$prev" = on ] && prev=auto
+        touch /data/lights/end 2>/dev/null
+      fi
+      case "$out" in
+        '{'*) printf '{"calibration":true,%s\n' "${out#?}" ;;
+        *) echo '{"calibration":true,"ok":false,"message":"The camera service did not answer."}' ;;
+      esac
       exit 0 ;;
     *) wget -qO /dev/null -T 3 --post-data= "http://127.0.0.1:$BOARD_PORT/api/reset" 2>/dev/null ;;
   esac

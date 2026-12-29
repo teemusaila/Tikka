@@ -16,6 +16,8 @@
 # With Tikka Vision as the board program (board-engine tikka-vision) the same routine runs Tikka Vision' own
 # auto-calibration instead (from the board's rings, no internet needed); the cameras are read
 # by the service all the time, so nothing needs starting first, and a failed run keeps the old calibration.
+# While somebody is playing (the scoreboard's game lock) the board is not stopped and the lights stay on; at boot
+# it then does nothing. darts-keepalive makes up for a calibration missed at boot.
 # Log: /data/logs/calibrate.log.  Run by hand: darts-calibrate.  Turn off at boot:
 #   echo off > /data/autodarts/boot-calibration      (echo on > ... turns it back on)
 # Re-running this installer is safe.
@@ -38,6 +40,8 @@ LOCKDIR=/tmp/darts-calibrate.lock
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 [ "$1" = --boot ] && [ "$(cat "$SWITCH" 2>/dev/null)" = off ] && exit 0
+playing() { [ -s /data/scoreboard/data/lock ]; }
+[ "$1" = --boot ] && playing && exit 0
 mkdir "$LOCKDIR" 2>/dev/null || { echo "Already running."; exit 0; }
 
 prev=
@@ -54,7 +58,7 @@ trap cleanup EXIT
 state()    { wget -qO- -T 3 "$API/api/state" 2>/dev/null; }
 geometry() { wget -qO- -T 3 "$API/api/config/calibration/geometry" 2>/dev/null; }
 calibrated() { geometry | grep -q '"calibrated":true' && [ "$(geometry | sed -n 's/.*"num_cams":\([0-9]*\).*/\1/p')" = "$CAMS" ]; }
-put() { printf 'PUT %s HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n' "$1" | nc -w 5 127.0.0.1 3180 >/dev/null 2>&1; }
+put() { printf 'PUT %s HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n' "$1" | nc -w 5 127.0.0.1 "${API##*:}" >/dev/null 2>&1; }
 wait_for() {   # wait_for SECONDS COMMAND...
   n=$1; shift
   while [ "$n" -gt 0 ]; do "$@" && return 0; sleep 2; n=$((n - 2)); done
@@ -70,16 +74,17 @@ if [ "$ENGINE" = tikka-vision ]; then
   wait_for 300 state >/dev/null || { log "Tikka Vision did not answer, giving up"; exit 1; }
   [ -r "$MODE" ] && prev=$(cat "$MODE")
   log "lights on (mode was ${prev:-none})"
-  lights on
+  lights on; touch /data/lights/ping 2>/dev/null
   sleep 5
   log "calibrating"
   # nc, not wget: when the service refuses (HTTP 422) the reason is in the answer, which wget throws away
   out=$(printf 'POST /api/config/calibration/auto HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n' | nc -w 240 127.0.0.1 3181 2>&1 | tail -1)
   case "$out" in
-    *'"ok": true'*|*'"ok":true'*) log "calibration OK" ;;
+    '{"ok": true'*|'{"ok":true'*) log "calibration OK"; : > /tmp/darts-calibrated ;;
     *) log "calibration FAILED, the old calibration stays: $(echo "$out" | sed 's/.*"message": "\([^"]*\)".*/\1/' | head -c 200)" ;;
   esac
   case "$out" in *needs_orientation*) log "the camera ring's turn is not settled yet: throw one dart at the 20 and press Set orientation" ;; esac
+  if playing; then log "done (a game is on: board and lights stay on)"; exit 0; fi
   put /api/stop
   log "lights off"
   lights off
@@ -99,7 +104,7 @@ wait_for 120 calibrated || { log "cameras not calibrated after start (need $CAMS
 
 [ -r "$MODE" ] && prev=$(cat "$MODE")
 log "lights on (mode was ${prev:-none})"
-lights on
+lights on; touch /data/lights/ping 2>/dev/null
 sleep 5
 
 cp -p "$CAL" "$CAL.before" 2>/dev/null
@@ -109,6 +114,7 @@ if wget -qO- -T 240 --post-data= "$API/api/config/calibration/auto" >/dev/null 2
   after=$(date -r "$CAL" +%s 2>/dev/null)
   if [ "$after" != "$before" ]; then log "calibration OK, saved to $CAL"; else log "calibration OK (file unchanged)"; fi
   cp -p "$CAL" "$CAL.lastgood" 2>/dev/null
+  : > /tmp/darts-calibrated
 else
   log "calibration FAILED"
   if [ -f "$CAL.before" ] && ! calibrated; then
@@ -116,6 +122,7 @@ else
   fi
 fi
 
+if playing; then log "done (a game is on: board and lights stay on)"; exit 0; fi
 # Leave the board stopped, as it is after boot until a game starts, so the lights controller
 # does not see the shutdown as player activity when it takes over again.
 put /api/stop

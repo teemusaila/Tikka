@@ -121,6 +121,39 @@ packages() {
   fi
 }
 
+# The packages must also be there right now: with an incomplete cache the Pi boots without some of them, and a service
+# that needs one (Tikka Vision without OpenCV) then fails for good, however often it is started.
+missing_packages() {
+  names=$(grep -v '^!' /etc/apk/world | sed 's/[@<>=~].*//')
+  apk info -e $names 2>/dev/null | sort > /tmp/darts-pkg-have
+  echo "$names" | tr ' ' '\n' | sort | grep -vxFf /tmp/darts-pkg-have | tr '\n' ' '
+}
+installed() {
+  gone=$(missing_packages)
+  [ -n "$gone" ] || return 0
+  apk add --no-network $(cat /etc/apk/world) >/dev/null 2>&1 || apk add $(cat /etc/apk/world) >/dev/null 2>&1
+  still=$(missing_packages)
+  if [ -z "$still" ]; then log "packages were missing, installed: $gone"; rm -f /tmp/darts-pkg-missing
+  elif [ "$(cat /tmp/darts-pkg-missing 2>/dev/null)" != "$still" ]; then       # logged once, not every 5 minutes
+    log "packages missing and could not be installed (no internet?): $still"; echo "$still" > /tmp/darts-pkg-missing
+  fi
+}
+
+# The calibration at boot is missed when the board program is not up in time. Make it up once it is and nobody is
+# playing: at most three tries, an hour apart (each one switches the lights on).
+missed_calibration() {
+  [ -x /usr/local/sbin/darts-calibrate ] && [ ! -e /tmp/darts-calibrated ] || return 0
+  [ "$(cat /data/autodarts/boot-calibration 2>/dev/null)" != off ] || return 0
+  [ "$(cut -d. -f1 /proc/uptime)" -gt 900 ] && [ ! -s /data/scoreboard/data/lock ] || return 0
+  read -r tries at 2>/dev/null < /tmp/darts-calibrate-tries || { tries=0; at=0; }
+  [ "$tries" -lt 3 ] && [ $(( $(date +%s) - at )) -gt 3600 ] || return 0
+  echo "$((tries + 1)) $(date +%s)" > /tmp/darts-calibrate-tries
+  log "no calibration since boot: calibrating now"
+  /usr/local/sbin/darts-calibrate --boot
+}
+
+installed
+
 # Whichever program reads the cameras (board-engine switches it) is the one kept alive.
 ENGINE=$(sed -n 's/^BOARD_ENGINE=//p' /data/scoreboard/data/settings 2>/dev/null | head -1)
 # (pidarts is the name Tikka Vision had before; tikka-vision-install.sh moves the setting over)
@@ -147,6 +180,7 @@ check scoreboard "http://127.0.0.1:8080/?local"
 check scoreboard-public "http://127.0.0.1:8081/"
 check lights
 packages
+missed_calibration
 
 # --- Funnel routes, only when Tailscale runs and is logged in
 [ -s "$ROUTES" ] || exit 0

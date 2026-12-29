@@ -225,7 +225,11 @@ Tailscale Funnel (below) or another tunnel.
   example `/ 8081` and `/play 8080`). To stop sharing for good, empty that file before turning
   Funnel off; otherwise the routes come back;
 - once a day, checks that every installed package can be reinstalled from the SD-card cache at
-  boot (a diskless Pi reinstalls them at every start) and refreshes the cache if not.
+  boot (a diskless Pi reinstalls them at every start) and refreshes the cache if not;
+- installs packages that are missing from the running system, for example after a boot with an
+  incomplete cache;
+- makes up for a boot calibration that was missed, once nobody is playing (at most three tries, an
+  hour apart).
 
 A camera that reconnects also gets its fixed exposure back (`cam-setup`, run by `mdev`), set by
 `OPT_CAMERA_EXPOSURE` (stored in `/etc/conf.d/autodarts-camera`).
@@ -242,7 +246,8 @@ previous calibration is kept as `calibration.json.before` and put back if the ne
 Auto-calibration needs the internet. Log: `/data/logs/calibrate.log`. Run it by hand with
 `darts-calibrate`; turn it off at boot with `echo off > /data/autodarts/boot-calibration`.
 Needs the lights service (`lights-install.sh`) for the light steps; without it the lights steps
-are skipped.
+are skipped. While somebody is playing it leaves the board running and the lights on, and at boot it
+then does nothing.
 
 ### Login banner (`scripts/login-banner-install.sh`)
 
