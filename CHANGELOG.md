@@ -4,6 +4,17 @@ Versions are numbered [MAJOR.MINOR.PATCH](https://semver.org): PATCH fixes thing
 something you have to act on when updating. Each version is a tag and a
 [release](https://github.com/teemusaila/Tikka/releases) with a download.
 
+## 1.2.1 (2027-01-01)
+
+- Correcting a dart: the outer bull (25) and the bullseye (50) have their own buttons. The single *Bull* button gave 25
+  unless *Double* was chosen first.
+- A dart typed in because the cameras missed it keeps its place when later darts are detected. Before, they changed places,
+  which could turn a finish into a bust and gave wrong results in games where the order counts.
+- A dart typed in by mistake can be removed: tap it and choose *Remove dart*.
+- Bob's 27: a tie plays extra rounds on the bull. Before, the player listed first won.
+
+To update, run `deploy.sh` again.
+
 ## 1.2.0 (2026-12-29)
 
 - Tikka Vision, Tikka's own camera scorer, can be installed next to Autodarts: `INSTALL_TIKKA_VISION=yes`. You switch

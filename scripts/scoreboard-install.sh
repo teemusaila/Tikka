@@ -1535,7 +1535,7 @@ GAMES.bobs = {
     const alive = s.p.map((p, i) => i).filter((i) => !s.p[i].out);
     if (round < BOBS.length && alive.length > (s.p.length > 1 ? 1 : 0)) return null;
     const w = argmax(s.p.map((p) => p.pts));
-    return w[0];
+    return w.length > 1 && alive.length > 1 ? null : w[0]; // tie: extra rounds on the bull
   },
 };
 
@@ -1833,7 +1833,7 @@ const RULES = {
     'Doubles practice. Start on <b>27</b> and aim at <b>D1, D2 … D20</b>, then the bull\'s-eye.',
     'Every hit on the round\'s double adds its value (D5 adds 10).',
     'Miss all three and that double\'s value is taken off.',
-    'At <b>zero or below</b> you are out. Highest score at the end, or the last player left, wins.',
+    'At <b>zero or below</b> you are out. Highest score at the end, or the last player left, wins. A tie plays extra rounds on the bull.',
   ],
   tactics: [
     'Cricket with more numbers: <b>10 to 20 and the bull</b>. Three marks close a number.',
@@ -1911,11 +1911,20 @@ function detectedDarts() {
   if (ignoreUntilClear) return [];
   return (api.darts.length ? api.darts : (G.visit.seen || [])).slice(0, 3);
 }
-function visitDarts() {
-  const all = detectedDarts().concat(G.visit.extra).slice(0, 3);
-  for (const k of Object.keys(G.visit.overrides)) if (Number(k) < 3) all[Number(k)] = G.visit.overrides[k];
-  return all.filter(Boolean);
+// The darts of a visit in the order they were thrown: what the cameras found (corrected by hand or not) and, where they
+// missed one, the dart typed in, which keeps its place (at) when later darts are found. k: its index in its own list.
+function visitSlots(found, visit) {
+  const det = found.map((d, k) => ({ d: visit.overrides[k] || d, k, typed: false }));
+  const ext = visit.extra.map((d, k) => ({ d, k, typed: true }));
+  const out = [];
+  while (out.length < 3 && (det.length || (ext.length && found.length < 3))) {
+    const typedHere = found.length < 3 && ext.length && (!det.length || ext[0].d.at <= out.length);
+    out.push(typedHere ? ext.shift() : det.shift());
+  }
+  return out;
 }
+const slots = () => visitSlots(detectedDarts(), G.visit);
+const visitDarts = () => slots().map((x) => x.d);
 function recentScores(i, n) {
   return G.history.filter((e) => e.fixScore != null && e.cur === i && e.leg === G.leg).slice(-n).map((e) => e.fixScore);
 }
@@ -2009,8 +2018,7 @@ function undo() {
   const hist = G.history;
   G = Object.assign(G.history.pop(), { history: hist });
   delete G.fixDarts; delete G.fixScore;
-  const restored = (G.visit.seen || []).slice(0, 3).concat(G.visit.extra).slice(0, 3);
-  Object.keys(G.visit.overrides).forEach((k) => { if (restored[k]) restored[k] = G.visit.overrides[k]; });
+  const restored = visitSlots((G.visit.seen || []).slice(0, 3), G.visit).map((x, at) => Object.assign({}, x.d, { at }));
   G.visit = { overrides: {}, extra: restored, seen: [] };
   ignoreUntilClear = api.darts.length > 0;
   hideBanner(); save(); render();
@@ -2158,13 +2166,14 @@ function render() {
     if (active) el.setAttribute('aria-current', 'true');
     wrap.appendChild(el);
   });
-  const detected = detectedDarts().length;
+  const slot = slots();
   document.querySelectorAll('.dart').forEach((b) => {
     const i = Number(b.dataset.i), d = darts[i];
     b.textContent = d ? d.name : '–';
     b.classList.toggle('hit', !!d);
-    b.classList.toggle('edited', !!d && (G.visit.overrides[i] != null || i >= detected));
-    const unsure = !!d && !!d.unsure && G.visit.overrides[i] == null && i < detected;
+    const edited = !!d && (slot[i].typed || G.visit.overrides[slot[i].k] != null);
+    b.classList.toggle('edited', edited);
+    const unsure = !!d && !!d.unsure && !edited;
     b.classList.toggle('unsure', unsure);
     b.title = unsure ? 'The cameras disagreed about this dart. Tap to check the picture and correct it.' : '';
   });
@@ -2342,8 +2351,9 @@ function showEvidence(d) {
 }
 function openPad(i, fix) {
   padIndex = i; padMult = 1; padFix = fix || null;
-  padCam = 0; showEvidence(fix ? null : detectedDarts()[i]);
-  $('pad-clear').textContent = padFix ? 'Remove dart' : 'Use detected dart';
+  const here = fix ? null : slots()[i];
+  padCam = 0; showEvidence(here && !here.typed ? detectedDarts()[here.k] : null);
+  $('pad-clear').textContent = padFix || (here && here.typed) ? 'Remove dart' : 'Use detected dart';
   $('pad-clear').hidden = !!padFix && padFix.k >= G.history[padFix.idx].fixDarts.length;
   const mult = $('pad-mult'); mult.innerHTML = '';
   [['Single', 1], ['Double', 2], ['Treble', 3]].forEach(([label, m]) => {
@@ -2360,18 +2370,19 @@ function openPad(i, fix) {
       fixVisit(padFix.idx, darts);
       return;
     }
-    const detected = detectedDarts().length;
-    if (padIndex < detected) G.visit.overrides[padIndex] = d;
-    else {
-      const k = padIndex - detected;
-      if (k < G.visit.extra.length) G.visit.extra[k] = d; else G.visit.extra.push(d);
-    }
+    const all = slots(), here = all[padIndex];
+    if (!here) G.visit.extra.push(Object.assign(d, { at: all.length }));
+    else if (here.typed) G.visit.extra[here.k] = Object.assign(d, { at: here.d.at });
+    else G.visit.overrides[here.k] = d;
     saidForVisit = false;
     $('pad').classList.remove('on'); save(); render();
     if (preview(false).won) commitVisit();
   };
   for (let n = 1; n <= 20; n++) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => pick(seg(n, padMult)); nums.appendChild(b); }
-  const bull = document.createElement('button'); bull.textContent = 'Bull'; bull.onclick = () => pick(seg(25, padMult === 1 ? 1 : 2)); nums.appendChild(bull);
+  // The bull has its own two buttons: they mean the same whether Single, Double or Treble is chosen.
+  [['25', 1, 'Outer bull, 25 points'], ['Bull 50', 2, "Bull's-eye, 50 points"]].forEach(([label, m, title]) => {
+    const b = document.createElement('button'); b.textContent = label; b.title = title; b.setAttribute('aria-label', title); b.onclick = () => pick(seg(25, m)); nums.appendChild(b);
+  });
   const miss = document.createElement('button'); miss.textContent = 'Miss'; miss.onclick = () => pick(seg(0, 0)); nums.appendChild(miss);
   $('pad').classList.add('on');
 }
@@ -2384,7 +2395,11 @@ $('pad-clear').onclick = () => {
     fixVisit(padFix.idx, darts);
     return;
   }
-  delete G.visit.overrides[padIndex]; $('pad').classList.remove('on'); render(); };
+  const here = slots()[padIndex];
+  if (here && here.typed) G.visit.extra.splice(here.k, 1);
+  else if (here) delete G.visit.overrides[here.k];
+  saidForVisit = false;
+  $('pad').classList.remove('on'); save(); render(); };
 // ================= fix scores =================
 // Every committed visit keeps the darts it scored (history[i].fixDarts) and the game state
 // before it. Fixing a dart restores that state and replays the visit and all later ones.

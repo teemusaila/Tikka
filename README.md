@@ -171,7 +171,8 @@ Users can also be managed on the Pi with `scoreboard-user` (`add`, `passwd`, `de
 - **Game lock:** starting a game locks the board to you. Others see your game read-only until the
   match ends or you press *End game*. An admin can force-unlock it.
 - **TV:** open the menu's *Open passive display*, or `http://<pi-address>:8080/#passive`.
-- **Corrections:** tap a dart to fix it, or use *Fix scores* for earlier visits.
+- **Corrections:** tap a dart to fix or remove it, tap an empty place to add one the cameras missed, or use
+  *Fix scores* for earlier visits.
 
 ## Autodarts board
 
